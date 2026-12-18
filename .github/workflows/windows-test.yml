@@ -1,0 +1,33 @@
+name: Windows Environment Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-test:
+    runs-on: windows-2025
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify native Windows
+        shell: cmd
+        run: ver
+
+      - name: Verify Python
+        shell: pwsh
+        run: |
+          python --version
+          python -c "assert 123 * 456 == 56088"
+
+      - name: Publish results
+        shell: pwsh
+        run: |
+          "## Windows environment test" >> $env:GITHUB_STEP_SUMMARY
+          "OS: $([System.Environment]::OSVersion)" >> $env:GITHUB_STEP_SUMMARY
+          "Python: $(python --version)" >> $env:GITHUB_STEP_SUMMARY
+          "All tests passed." >> $env:GITHUB_STEP_SUMMARY
