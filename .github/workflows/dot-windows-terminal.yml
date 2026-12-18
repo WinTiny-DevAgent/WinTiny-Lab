@@ -53,11 +53,23 @@ jobs:
                       "[Console]::Error.WriteLine('ps-err'); Remove-Item -LiteralPath $env:WT_NAME; exit 29"), 'utf-8', 29),
               }
 
+              t = time.perf_counter()
+              try:
+                  probe = subprocess.run(ps_command("[Console]::WriteLine('WINTINY_OK'); exit 0"),
+                      cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=40)
+              except subprocess.TimeoutExpired as e:
+                  print(json.dumps(dict(probe='powershell-startup-timeout', ms=round((time.perf_counter()-t)*1000),
+                      stdout=repr(e.stdout), stderr=repr(e.stderr))), flush=True)
+                  raise
+              print(json.dumps(dict(probe='powershell-startup', ms=round((time.perf_counter()-t)*1000),
+                  code=probe.returncode, marker=probe.stdout.strip().endswith(b'WINTINY_OK'))), flush=True)
+              assert probe.returncode == 0 and probe.stdout.strip().endswith(b'WINTINY_OK')
+
               def fixed_operation(case):
                   argv, encoding, expected_code = cases[case]
                   t = time.perf_counter()
                   p = subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                     capture_output=True, timeout=15, shell=False)
+                                     capture_output=True, timeout=40 if case.startswith('ps-') else 15, shell=False)
                   result = dict(operation=case, code=p.returncode,
                       ms=round((time.perf_counter()-t)*1000),
                       stdout=p.stdout.decode(encoding, errors='strict').strip(),
