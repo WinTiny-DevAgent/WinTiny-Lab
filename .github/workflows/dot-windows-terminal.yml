@@ -29,7 +29,9 @@ jobs:
               root = Path(tmp)
               target = root / 'scope'
               target.mkdir()
-              env = {k: os.environ[k] for k in ('SystemRoot','WINDIR','TEMP','TMP') if k in os.environ}
+              env = {k: os.environ[k] for k in ('SystemRoot','SystemDrive','WINDIR','TEMP','TMP','USERPROFILE','HOMEDRIVE','HOMEPATH',
+                     'APPDATA','LOCALAPPDATA','ProgramFiles','ProgramData','COMPUTERNAME','USERNAME',
+                     'PROCESSOR_ARCHITECTURE','Path','PATHEXT') if k in os.environ}
               env.update(WT_TEXT=token, WT_NAME=name)
               expected = target / name
               cases = {
