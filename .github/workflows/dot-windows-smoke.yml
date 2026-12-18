@@ -1,0 +1,29 @@
+name: WinTiny Windows Smoke
+on:
+  push:
+    branches: [dot/windows-smoke-20261218]
+    paths:
+      - .github/workflows/dot-windows-smoke.yml
+      - ci/windows_smoke.py
+permissions:
+  contents: read
+concurrency:
+  group: wintiny-dot-windows-smoke
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run standard-library smoke checks
+        shell: pwsh
+        run: |
+          python -I -W error::ResourceWarning ci/windows_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "## WinTiny Windows smoke" >> $env:GITHUB_STEP_SUMMARY
+          ("Commit: " + $env:GITHUB_SHA) >> $env:GITHUB_STEP_SUMMARY
+          ("Python: " + (python --version)) >> $env:GITHUB_STEP_SUMMARY
+          "2 checks passed: Unicode filesystem and SQLite persistence/rollback." >> $env:GITHUB_STEP_SUMMARY
