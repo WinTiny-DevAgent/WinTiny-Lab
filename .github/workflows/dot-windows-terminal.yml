@@ -1,0 +1,87 @@
+name: WinTiny native terminal smoke
+on:
+  push:
+    branches: [dot/windows-terminal-20261218]
+    paths: ['.github/workflows/dot-windows-terminal.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 3
+    steps:
+      - name: Run fixed CMD and Windows PowerShell cases
+        shell: pwsh
+        run: |
+          @'
+          import json, os, platform, subprocess, sys, tempfile, time
+          from pathlib import Path
+
+          system = Path(os.environ['SystemRoot']) / 'System32'
+          cmd = str(system / 'cmd.exe')
+          ps = str(system / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe')
+          ps_args = [ps, '-NoProfile', '-NonInteractive', '-Command']
+          utf8 = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
+          token = 'V' + chr(0xe4) + 'ster' + chr(0xe5) + 's'
+          name = token + '-' + chr(0x6771) + '.txt'
+          print(json.dumps({'windows': platform.win32_ver(), 'python': sys.version.split()[0]}))
+
+          with tempfile.TemporaryDirectory(prefix='wintiny-terminal-') as tmp:
+              root = Path(tmp)
+              target = root / 'scope'
+              target.mkdir()
+              env = {k: os.environ[k] for k in ('SystemRoot','WINDIR','TEMP','TMP') if k in os.environ}
+              env.update(WT_TEXT=token, WT_NAME=name)
+              expected = target / name
+              cases = {
+                  'cmd-create': ([cmd,'/d','/u','/c',
+                      'cd /d scope && cd && echo %WT_TEXT% && (echo payload)>"%WT_NAME%" && (echo cmd-err 1>&2) && exit /b 23'], 'utf-16-le', 23),
+                  'cmd-read-ascii': ([cmd,'/d','/a','/c','cd /d scope && type ascii.txt'], 'ascii', 0),
+                  'ps-verify-and-remove': (ps_args + [utf8 + "$ErrorActionPreference='Stop'; Set-Location -LiteralPath scope; "
+                      "$v=Get-Content -Encoding Unicode -LiteralPath $env:WT_NAME; "
+                      "if($v.Trim() -ne 'payload'){ throw 'Wrong file contents' }; "
+                      "[Console]::WriteLine((Get-Location).Path); [Console]::WriteLine($env:WT_TEXT); "
+                      "[Console]::Error.WriteLine('ps-err'); Remove-Item -LiteralPath $env:WT_NAME; exit 29"], 'utf-8', 29),
+              }
+
+              def fixed_operation(case):
+                  argv, encoding, expected_code = cases[case]
+                  t = time.perf_counter()
+                  p = subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                     capture_output=True, timeout=15, shell=False)
+                  result = dict(operation=case, code=p.returncode,
+                      ms=round((time.perf_counter()-t)*1000),
+                      stdout=p.stdout.decode(encoding, errors='strict').strip(),
+                      stderr=p.stderr.decode(encoding, errors='strict').strip())
+                  print(json.dumps(result), flush=True)
+                  assert p.returncode == expected_code, result
+                  return result
+
+              c = fixed_operation('cmd-create')
+              assert c['stdout'].splitlines() == [str(target), token] and c['stderr'] == 'cmd-err', c
+              assert expected.is_file() and expected.read_bytes().decode('utf-16-le').strip() == 'payload'
+              (target / 'ascii.txt').write_bytes(b'cmd-read')
+              r = fixed_operation('cmd-read-ascii')
+              assert r['stdout'] == 'cmd-read' and r['stderr'] == '', r
+              p = fixed_operation('ps-verify-and-remove')
+              assert p['stdout'].splitlines() == [str(target), token] and p['stderr'] == 'ps-err', p
+              assert not expected.exists()
+              try:
+                  fixed_operation('unknown')
+              except KeyError:
+                  print('PASS: unknown operation rejected without spawning a process')
+              else:
+                  raise AssertionError('Unknown operation was not rejected')
+              started = time.perf_counter()
+              try:
+                  subprocess.run(ps_args + ['Start-Sleep -Seconds 30'], cwd=root, env=env,
+                      stdin=subprocess.DEVNULL, capture_output=True, timeout=2, shell=False)
+              except subprocess.TimeoutExpired:
+                  elapsed = round((time.perf_counter()-started)*1000)
+                  print(f'PASS: native PowerShell timeout in {elapsed} ms')
+                  assert elapsed < 12000
+              else:
+                  raise AssertionError('PowerShell timeout did not fire')
+          assert not root.exists()
+          print('PASS: separate shell processes shared only the job workspace; temporary directory removed')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
