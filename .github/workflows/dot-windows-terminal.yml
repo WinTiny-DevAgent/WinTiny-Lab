@@ -34,7 +34,7 @@ jobs:
               expected = target / name
               cases = {
                   'cmd-create': ([cmd,'/d','/u','/c',
-                      'cd /d scope && cd && echo %WT_TEXT% && (echo payload)>"%WT_NAME%" && (echo cmd-err 1>&2) && exit /b 23'], 'utf-16-le', 23),
+                      'cd /d scope && cd && echo %WT_TEXT% && (echo payload)>%WT_NAME% && (echo cmd-err 1>&2) && exit /b 23'], 'utf-16-le', 23),
                   'cmd-read-ascii': ([cmd,'/d','/a','/c','cd /d scope && type ascii.txt'], 'ascii', 0),
                   'ps-verify-and-remove': (ps_args + [utf8 + "$ErrorActionPreference='Stop'; Set-Location -LiteralPath scope; "
                       "$v=Get-Content -Encoding Unicode -LiteralPath $env:WT_NAME; "
@@ -57,13 +57,15 @@ jobs:
                   return result
 
               c = fixed_operation('cmd-create')
-              assert c['stdout'].splitlines() == [str(target), token] and c['stderr'] == 'cmd-err', c
+              cwd, output = c['stdout'].splitlines()
+              assert os.path.samefile(cwd, target) and output == token and c['stderr'] == 'cmd-err', c
               assert expected.is_file() and expected.read_bytes().decode('utf-16-le').strip() == 'payload'
               (target / 'ascii.txt').write_bytes(b'cmd-read')
               r = fixed_operation('cmd-read-ascii')
               assert r['stdout'] == 'cmd-read' and r['stderr'] == '', r
               p = fixed_operation('ps-verify-and-remove')
-              assert p['stdout'].splitlines() == [str(target), token] and p['stderr'] == 'ps-err', p
+              cwd, output = p['stdout'].splitlines()
+              assert os.path.samefile(cwd, target) and output == token and p['stderr'] == 'ps-err', p
               assert not expected.exists()
               try:
                   fixed_operation('unknown')
