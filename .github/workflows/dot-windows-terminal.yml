@@ -9,17 +9,25 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 3
     steps:
+      - name: Verify native Windows PowerShell runner shell
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Expected Windows PowerShell' }
+          Write-Output $PSVersionTable.PSVersion.ToString()
       - name: Run fixed CMD and Windows PowerShell cases
         shell: pwsh
         run: |
           @'
-          import json, os, platform, subprocess, sys, tempfile, time
+          import base64, json, os, platform, subprocess, sys, tempfile, time
           from pathlib import Path
 
           system = Path(os.environ['SystemRoot']) / 'System32'
           cmd = str(system / 'cmd.exe')
           ps = str(system / 'WindowsPowerShell' / 'v1.0' / 'powershell.exe')
-          ps_args = [ps, '-NoProfile', '-NonInteractive', '-Command']
+          def ps_command(script):
+              # Encode only fixed diagnostic scripts; no external arguments.
+              encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+              return [ps, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]
           utf8 = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
           token = 'V' + chr(0xe4) + 'ster' + chr(0xe5) + 's'
           name = token + '-' + chr(0x6771) + '.txt'
@@ -38,11 +46,11 @@ jobs:
                   'cmd-create': ([cmd,'/d','/u','/c',
                       'cd /d scope && cd && echo %WT_TEXT% && (echo payload)>%WT_NAME% && (echo cmd-err 1>&2) && exit /b 23'], 'utf-16-le', 23),
                   'cmd-read-ascii': ([cmd,'/d','/a','/c','cd /d scope && type ascii.txt'], 'ascii', 0),
-                  'ps-verify-and-remove': (ps_args + [utf8 + "$ErrorActionPreference='Stop'; Set-Location -LiteralPath scope; "
+                  'ps-verify-and-remove': (ps_command(utf8 + "$ErrorActionPreference='Stop'; Set-Location -LiteralPath scope; "
                       "$v=Get-Content -Encoding Unicode -LiteralPath $env:WT_NAME; "
                       "if($v.Trim() -ne 'payload'){ throw 'Wrong file contents' }; "
                       "[Console]::WriteLine((Get-Location).Path); [Console]::WriteLine($env:WT_TEXT); "
-                      "[Console]::Error.WriteLine('ps-err'); Remove-Item -LiteralPath $env:WT_NAME; exit 29"], 'utf-8', 29),
+                      "[Console]::Error.WriteLine('ps-err'); Remove-Item -LiteralPath $env:WT_NAME; exit 29"), 'utf-8', 29),
               }
 
               def fixed_operation(case):
@@ -77,7 +85,7 @@ jobs:
                   raise AssertionError('Unknown operation was not rejected')
               started = time.perf_counter()
               try:
-                  subprocess.run(ps_args + ['Start-Sleep -Seconds 30'], cwd=root, env=env,
+                  subprocess.run(ps_command('[System.Threading.Thread]::Sleep(30000)'), cwd=root, env=env,
                       stdin=subprocess.DEVNULL, capture_output=True, timeout=2, shell=False)
               except subprocess.TimeoutExpired:
                   elapsed = round((time.perf_counter()-started)*1000)
