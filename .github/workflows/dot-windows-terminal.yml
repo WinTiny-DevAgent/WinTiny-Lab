@@ -46,11 +46,11 @@ jobs:
                   'cmd-create': ([cmd,'/d','/u','/c',
                       'cd /d scope && cd && echo %WT_TEXT% && (echo payload)>%WT_NAME% && (echo cmd-err 1>&2) && exit /b 23'], 'utf-16-le', 23),
                   'cmd-read-ascii': ([cmd,'/d','/a','/c','cd /d scope && type ascii.txt'], 'ascii', 0),
-                  'ps-verify-and-remove': (ps_command(utf8 + "$ErrorActionPreference='Stop'; Set-Location -LiteralPath scope; "
-                      "$v=Get-Content -Encoding Unicode -LiteralPath $env:WT_NAME; "
+                  'ps-verify-and-remove': (ps_command(utf8 + "$ErrorActionPreference='Stop'; [Environment]::CurrentDirectory=[IO.Path]::Combine([Environment]::CurrentDirectory,'scope'); "
+                      "$v=[IO.File]::ReadAllText($env:WT_NAME,[Text.Encoding]::Unicode); "
                       "if($v.Trim() -ne 'payload'){ throw 'Wrong file contents' }; "
-                      "[Console]::WriteLine((Get-Location).Path); [Console]::WriteLine($env:WT_TEXT); "
-                      "[Console]::Error.WriteLine('ps-err'); Remove-Item -LiteralPath $env:WT_NAME; exit 29"), 'utf-8', 29),
+                      "[Console]::WriteLine([Environment]::CurrentDirectory); [Console]::WriteLine($env:WT_TEXT); "
+                      "[Console]::Error.WriteLine('ps-err'); [IO.File]::Delete($env:WT_NAME); exit 29"), 'utf-8', 29),
               }
 
               t = time.perf_counter()
@@ -69,7 +69,7 @@ jobs:
                   argv, encoding, expected_code = cases[case]
                   t = time.perf_counter()
                   p = subprocess.run(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
-                                     capture_output=True, timeout=40 if case.startswith('ps-') else 15, shell=False)
+                                     capture_output=True, timeout=15, shell=False)
                   result = dict(operation=case, code=p.returncode,
                       ms=round((time.perf_counter()-t)*1000),
                       stdout=p.stdout.decode(encoding, errors='strict').strip(),
